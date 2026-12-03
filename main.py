@@ -226,7 +226,29 @@ class BotApp(App):
     def build(self):
         db.DB_PATH = os.path.join(self.user_data_dir, "bot.db")
         db.init_db()
+        self._login_callback = None
         return Root()
+
+    def on_resume(self):
+        # ✅ When you return to the app from the browser, grab the cookies
+        if self._login_callback:
+            from webview_login import get_cookies
+            cookie = get_cookies()
+            if "sessionid=" in cookie:
+                self._login_callback(cookie)
+                self._login_callback = None
+            else:
+                # If sessionid isn't found yet, wait a tiny bit and try again
+                from kivy.clock import Clock
+                Clock.schedule_once(self._retry_cookie, 1.0)
+
+    def _retry_cookie(self, dt):
+        if not self._login_callback: return
+        from webview_login import get_cookies
+        cookie = get_cookies()
+        if "sessionid=" in cookie:
+            self._login_callback(cookie)
+            self._login_callback = None
 
 if __name__ == "__main__":
     BotApp().run()
