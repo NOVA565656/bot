@@ -6,8 +6,14 @@ source.dir = .
 source.include_exts = py,png,jpg,kv,atlas,html,txt,json
 version = 1.0.0
 
-requirements = python3==3.11.16,hostpython3==3.11.16,kivy==2.3.1,cython==3.0.12,pyjnius,requests,python-dotenv,schedule,colorama,kivy_garden.webview
+[app]
+# ... other settings ...
+requirements = python3==3.11.16,hostpython3==3.11.16,kivy==2.3.1,cython==3.0.12,pyjnius,requests,python-dotenv,schedule,colorama
 
+# ✅ FIX: Add garden packages here, NOT in requirements
+garden_requirements = webview
+
+# ... rest of your settings ...
 orientation = portrait
 android.permissions = INTERNET, ACCESS_NETWORK_STATE
 
