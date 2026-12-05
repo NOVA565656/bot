@@ -17,7 +17,7 @@ def provider():
         return "none"
     if k.startswith("sk-"):
         return "openai"
-    # ✅ FIX: Default to Gemini for any key that isn't OpenAI
+    # ✅ Default to Gemini for any key that isn't OpenAI
     return "gemini"
 
 def _fallback(text, author):
@@ -44,8 +44,9 @@ Comment from @{author}: "{comment}"
 Rules: acknowledge their point, one short curiosity teaser, invite them to DM. Max 2 sentences. DM invite mandatory."""
 
 def _gemini(key, prompt):
+    # ✅ Using gemini-1.5-flash which is universally available
     url = ("https://generativelanguage.googleapis.com/v1beta/models/"
-           f"gemini-2.5-flash:generateContent?key={key}")
+           f"gemini-1.5-flash:generateContent?key={key}")
     body = {"contents": [{"parts": [{"text": prompt}]}],
             "generationConfig": {"temperature": 0.9, "maxOutputTokens": 200}}
     r = requests.post(url, json=body, timeout=30)
@@ -80,27 +81,34 @@ def generate_dm_response(comment_text, author_username):
         print(f"[ai] {e}")
         return _fallback(comment_text, author_username)
 
-# ✅ NEW: Verifies custom keys by just trying a tiny request
+# ✅ NEW: Verifies custom keys using the standard endpoint
 def verify_api_key(key):
     if not key:
         return False, "Key is empty"
     
+    # 1. Try Gemini First (since it's most common)
     try:
-        # Try Gemini first
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={key}"
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={key}"
         body = {"contents": [{"parts": [{"text": "Say OK"}]}]}
         r = requests.post(url, json=body, timeout=15)
         
         if r.status_code == 200:
             return True, "Key Valid (Gemini)"
+        elif r.status_code in [400, 403]:
+            # If Google explicitly says Forbidden, the key is bad
+            pass # Fall through to check OpenAI just in case
+        else:
+            pass
+    except Exception:
+        pass
         
-        # If Gemini fails, check if it's an OpenAI key
+    # 2. Try OpenAI
+    try:
         headers = {"Authorization": f"Bearer {key}"}
         r2 = requests.get("https://api.openai.com/v1/models", headers=headers, timeout=15)
         if r2.status_code == 200:
             return True, "Key Valid (OpenAI)"
-            
-        return False, "Invalid Key (Failed both Gemini and OpenAI)"
+    except Exception:
+        pass
         
-    except Exception as e:
-        return False, f"Network error: {e}"
+    return False, "Invalid Key (Failed Gemini and OpenAI)"
