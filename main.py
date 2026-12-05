@@ -10,6 +10,11 @@ from kivy.graphics import Color, RoundedRectangle
 from kivy.metrics import dp, sp
 from kivy.core.window import Window
 
+# ✅ Import Android WakeLock
+from jnius import autoclass, cast
+Context = autoclass('android.content.Context')
+PowerManager = autoclass('android.os.PowerManager')
+
 import database as db
 from analyzer import extract_potential_leads
 from response_generator import generate_dm_response, provider, verify_api_key
@@ -27,7 +32,6 @@ class Card(BoxLayout):
             Color(0.12, 0.12, 0.14, 1)
             self.rect = RoundedRectangle(radius=[dp(15)])
         self.bind(pos=self.update_rect, size=self.update_rect)
-
     def update_rect(self, *args):
         self.rect.pos = self.pos
         self.rect.size = self.size
@@ -42,11 +46,9 @@ class RoundedButton(Button):
             self.color_instruction = Color(*self.bg_color)
             self.rect = RoundedRectangle(radius=[dp(10)])
         self.bind(pos=self.update_rect, size=self.update_rect, state=self.on_state)
-
     def update_rect(self, *args):
         self.rect.pos = self.pos
         self.rect.size = self.size
-
     def on_state(self, instance, value):
         if value == 'down':
             self.color_instruction.rgba = (0.8, 0.8, 0.8, 1) 
@@ -83,9 +85,18 @@ class Root(BoxLayout):
     def __init__(self, **kw):
         super().__init__(orientation="vertical", padding=dp(15), spacing=dp(15), **kw)
         Window.clearcolor = (0.08, 0.08, 0.1, 1)
-
-        header = Label(text="[b]TikTok Bot Automator[/b]", markup=True, size_hint_y=None, height=dp(40), font_size=sp(22), color=(0, 0.8, 1, 1))
-        self.add_widget(header)
+        
+        # ✅ Status Header
+        top_bar = BoxLayout(size_hint_y=None, height=dp(40))
+        top_bar.add_widget(Label(text="[b]TikTok Bot[/b]", markup=True, halign="left", font_size=sp(22), color=(0, 0.8, 1, 1)))
+        
+        self.status_lbl = Label(text="IDLE", halign="right", bold=True, color=(1, 0.3, 0.3, 1)) # Red IDLE
+        self.job_count = 0
+        self.job_lbl = Label(text="Replies: 0", halign="right", color=(0.8, 0.8, 0.8, 1))
+        
+        top_bar.add_widget(self.job_lbl)
+        top_bar.add_widget(self.status_lbl)
+        self.add_widget(top_bar)
 
         main_scroll = ScrollView()
         scroll_layout = BoxLayout(orientation="vertical", spacing=dp(15), size_hint_y=None)
@@ -94,20 +105,20 @@ class Root(BoxLayout):
         # API CARD
         api_card = Card(orientation="vertical", size_hint_y=None, height=dp(160))
         api_card.add_widget(Label(text="API Configuration", size_hint_y=None, height=dp(20), bold=True, color=(0.8, 0.8, 0.8, 1)))
-        self.key_in = ModernInput(hint_text="Paste API Key here...", password=True, size_hint_y=None, height=dp(45))
+        self.key_in = ModernInput(hint_text="Paste Custom API Key here...", password=True, size_hint_y=None, height=dp(45))
         self.key_in.text = get_setting("api_key")
         api_card.add_widget(self.key_in)
 
         btn_layout = BoxLayout(size_hint_y=None, height=dp(45), spacing=dp(10))
         self.prov_lbl = Label(text="", color=(0.6, 0.6, 0.6, 1))
         btn_layout.add_widget(self.prov_lbl)
-        save_key_btn = RoundedButton(text="Verify & Save Key", bg_color=(0, 0.6, 0.8, 1), size_hint_x=0.5)
+        save_key_btn = RoundedButton(text="Verify & Save", bg_color=(0, 0.6, 0.8, 1), size_hint_x=0.5)
         save_key_btn.bind(on_release=lambda *a: self.save_key())
         btn_layout.add_widget(save_key_btn)
         api_card.add_widget(btn_layout)
         scroll_layout.add_widget(api_card)
 
-        # ACCOUNT CARD (Username removed, height reduced)
+        # ACCOUNT CARD
         acc_card = Card(orientation="vertical", size_hint_y=None, height=dp(240))
         acc_card.add_widget(Label(text="Account Details", size_hint_y=None, height=dp(20), bold=True, color=(0.8, 0.8, 0.8, 1)))
         
@@ -117,7 +128,7 @@ class Root(BoxLayout):
         acc_card.add_widget(self.name_in)
         acc_card.add_widget(self.sess_in)
             
-        save_acc_btn = RoundedButton(text="Save Manual Account", bg_color=(0.2, 0.6, 0.2, 1), size_hint_y=None, height=dp(45))
+        save_acc_btn = RoundedButton(text="Save Account", bg_color=(0.2, 0.6, 0.2, 1), size_hint_y=None, height=dp(45))
         save_acc_btn.bind(on_release=lambda *a: self.save_account())
         acc_card.add_widget(save_acc_btn)
         
@@ -146,10 +157,20 @@ class Root(BoxLayout):
 
     def refresh_provider(self):
         p = provider()
-        self.prov_lbl.text = f"Provider: {p.upper()}" if p != "none" else "Provider: none (canned)"
+        self.prov_lbl.text = f"Provider: {p.upper()}" if p != "none" else "Provider: none"
 
     def say(self, m):
         Clock.schedule_once(lambda dt: setattr(self.log, "text", self.log.text + f"> {m}\n"))
+
+    def update_status(self, is_running):
+        def _update(dt):
+            if is_running:
+                self.status_lbl.text = "RUNNING"
+                self.status_lbl.color = (0, 1, 0, 1) # Green
+            else:
+                self.status_lbl.text = "IDLE"
+                self.status_lbl.color = (1, 0.3, 0.3, 1) # Red
+        Clock.schedule_once(_update, 0)
 
     def save_key(self):
         k = self.key_in.text.strip()
@@ -161,7 +182,6 @@ class Root(BoxLayout):
         
         def _verify_thread():
             success, msg = verify_api_key(k)
-            
             def _update_ui(dt):
                 if success:
                     set_setting("api_key", k)
@@ -170,7 +190,6 @@ class Root(BoxLayout):
                     self.say(f"✅ {msg}")
                 else:
                     self.say(f"❌ {msg}")
-                    
             Clock.schedule_once(_update_ui, 0)
 
         threading.Thread(target=_verify_thread, daemon=True).start()
@@ -179,8 +198,6 @@ class Root(BoxLayout):
         if not (self.name_in.text.strip() and self.sess_in.text.strip()):
             self.say("Label and sessionid required")
             return
-        
-        # Passing "" for username since it's no longer in the UI
         db.add_account(self.name_in.text.strip(), self.sess_in.text.strip(), "")
         self.say("Account saved manually")
         self.name_in.text = self.sess_in.text = ""
@@ -191,14 +208,29 @@ class Root(BoxLayout):
             self.say("Error: Add an API key first")
             return
         os.environ["BOT_API_KEY"] = k
+        self.update_status(True)
+        self.job_count = 0
+        self.job_lbl.text = "Replies: 0"
         self.say("Starting Bot Thread...")
         threading.Thread(target=self.run_bot, daemon=True).start()
 
     def run_bot(self):
+        # ✅ KEEP APP ALIVE IN BACKGROUND
+        try:
+            activity = autoclass('org.kivy.android.PythonActivity').mActivity
+            pm = cast(PowerManager, activity.getSystemService(Context.POWER_SERVICE))
+            wake_lock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "TikTokBot::BackgroundTask")
+            wake_lock.acquire()
+            self.say("WakeLock acquired (Will run in background)")
+        except Exception as e:
+            self.say(f"WakeLock failed: {e}")
+
         accts = db.get_active_accounts()
         if not accts:
             self.say("Error: No accounts saved")
+            self.update_status(False)
             return
+            
         for acct in accts:
             self.say(f"Processing Account: {acct['name']}")
             for kw in NICHE_KEYWORDS[:3]:
@@ -211,12 +243,22 @@ class Root(BoxLayout):
                             if post_comment(v["id"], reply, acct["session_id"]):
                                 db.mark_comment_replied(acct["id"], lead["comment_id"], v["id"], reply)
                                 self.say(f"Replied to @{lead['author']}")
+                                self.job_count += 1
+                                Clock.schedule_once(lambda dt: setattr(self.job_lbl, "text", f"Replies: {self.job_count}"), 0)
                             else:
                                 self.say(f"Failed to reply to @{lead['author']}")
                             time.sleep(random.randint(45, 120))
                 except Exception as e:
                     self.say(f"Error: {e}")
+                    
         self.say("Run complete. Bot is idle.")
+        self.update_status(False)
+        
+        # ✅ RELEASE WAKE LOCK WHEN DONE
+        try:
+            wake_lock.release()
+        except:
+            pass
 
 class BotApp(App):
     def build(self):
