@@ -8,11 +8,9 @@ version = 1.0.0
 
 requirements = python3==3.11.16,hostpython3==3.11.16,kivy==2.3.1,cython==3.0.12,pyjnius,requests,python-dotenv,schedule,colorama
 
-# ✅ Garden requirements go here, exactly like this
-garden_requirements = webview
-
 orientation = portrait
-android.permissions = INTERNET, ACCESS_NETWORK_STATE
+# ✅ Added WAKE_LOCK to keep the bot running in the background
+android.permissions = INTERNET, ACCESS_NETWORK_STATE, WAKE_LOCK
 
 android.api = 33
 android.minapi = 21
