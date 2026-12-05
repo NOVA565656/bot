@@ -10,11 +10,9 @@ from kivy.graphics import Color, RoundedRectangle
 from kivy.metrics import dp, sp
 from kivy.core.window import Window
 
-from webview_login import open_login
-
 import database as db
 from analyzer import extract_potential_leads
-from response_generator import generate_dm_response, provider
+from response_generator import generate_dm_response, provider, verify_api_key
 from commenter import post_comment
 from scraper import search_videos, get_video_comments
 from config import NICHE_KEYWORDS
@@ -103,30 +101,25 @@ class Root(BoxLayout):
         btn_layout = BoxLayout(size_hint_y=None, height=dp(45), spacing=dp(10))
         self.prov_lbl = Label(text="", color=(0.6, 0.6, 0.6, 1))
         btn_layout.add_widget(self.prov_lbl)
-        save_key_btn = RoundedButton(text="Save Key", bg_color=(0, 0.6, 0.8, 1), size_hint_x=0.4)
+        save_key_btn = RoundedButton(text="Verify & Save Key", bg_color=(0, 0.6, 0.8, 1), size_hint_x=0.5)
         save_key_btn.bind(on_release=lambda *a: self.save_key())
         btn_layout.add_widget(save_key_btn)
         api_card.add_widget(btn_layout)
         scroll_layout.add_widget(api_card)
 
-        # ACCOUNT CARD
-        acc_card = Card(orientation="vertical", size_hint_y=None, height=dp(340))
+        # ACCOUNT CARD (Username removed, height reduced)
+        acc_card = Card(orientation="vertical", size_hint_y=None, height=dp(240))
         acc_card.add_widget(Label(text="Account Details", size_hint_y=None, height=dp(20), bold=True, color=(0.8, 0.8, 0.8, 1)))
         
         self.name_in = ModernInput(hint_text="Account label (e.g. MyAccount1)", size_hint_y=None, height=dp(45))
-        self.user_in = ModernInput(hint_text="TikTok username", size_hint_y=None, height=dp(45))
-        self.sess_in = ModernInput(hint_text="sessionid cookie", size_hint_y=None, height=dp(45))
+        self.sess_in = ModernInput(hint_text="Paste sessionid cookie text here...", size_hint_y=None, height=dp(45))
         
-        for w in (self.name_in, self.user_in, self.sess_in):
-            acc_card.add_widget(w)
+        acc_card.add_widget(self.name_in)
+        acc_card.add_widget(self.sess_in)
             
         save_acc_btn = RoundedButton(text="Save Manual Account", bg_color=(0.2, 0.6, 0.2, 1), size_hint_y=None, height=dp(45))
         save_acc_btn.bind(on_release=lambda *a: self.save_account())
         acc_card.add_widget(save_acc_btn)
-        
-        web_login_btn = RoundedButton(text="Add Account via Web Login", bg_color=(0.6, 0.2, 0.8, 1), size_hint_y=None, height=dp(45))
-        web_login_btn.bind(on_release=lambda *a: self.open_web_login())
-        acc_card.add_widget(web_login_btn)
         
         scroll_layout.add_widget(acc_card)
 
@@ -161,40 +154,42 @@ class Root(BoxLayout):
     def save_key(self):
         k = self.key_in.text.strip()
         if not k: 
-            self.say("Key cannot be empty"); return
-        set_setting("api_key", k)
-        os.environ["BOT_API_KEY"] = k
-        self.refresh_provider()
-        self.say("API key saved successfully")
+            self.say("Key cannot be empty")
+            return
+
+        self.say("Verifying API Key... Please wait.")
+        
+        def _verify_thread():
+            success, msg = verify_api_key(k)
+            
+            def _update_ui(dt):
+                if success:
+                    set_setting("api_key", k)
+                    os.environ["BOT_API_KEY"] = k
+                    self.refresh_provider()
+                    self.say(f"✅ {msg}")
+                else:
+                    self.say(f"❌ {msg}")
+                    
+            Clock.schedule_once(_update_ui, 0)
+
+        threading.Thread(target=_verify_thread, daemon=True).start()
 
     def save_account(self):
         if not (self.name_in.text.strip() and self.sess_in.text.strip()):
-            self.say("Label and sessionid required"); return
-        db.add_account(self.name_in.text.strip(), self.sess_in.text.strip(), self.user_in.text.strip())
+            self.say("Label and sessionid required")
+            return
+        
+        # Passing "" for username since it's no longer in the UI
+        db.add_account(self.name_in.text.strip(), self.sess_in.text.strip(), "")
         self.say("Account saved manually")
-        self.name_in.text = self.user_in.text = self.sess_in.text = ""
-
-    def open_web_login(self):
-        self.say("Opening TikTok Login...")
-        open_login(self.on_captured)
-
-    def on_captured(self, cookie):
-        # ✅ NEW: Catch WebView errors and show them on screen
-        if cookie.startswith("ERROR:"):
-            self.say(f"WebView Error: {cookie[6:]}")
-            return
-            
-        if "sessionid=" not in cookie:
-            self.say("No sessionid found - log in fully, then tap SAVE")
-            return
-        n = len(db.get_active_accounts()) + 1
-        db.add_account(f"acct{n}", cookie, "")
-        self.say(f"acct{n} saved from WebView login!")
+        self.name_in.text = self.sess_in.text = ""
 
     def start(self):
         k = get_setting("api_key")
         if not k:
-            self.say("Error: Add an API key first"); return
+            self.say("Error: Add an API key first")
+            return
         os.environ["BOT_API_KEY"] = k
         self.say("Starting Bot Thread...")
         threading.Thread(target=self.run_bot, daemon=True).start()
@@ -202,7 +197,8 @@ class Root(BoxLayout):
     def run_bot(self):
         accts = db.get_active_accounts()
         if not accts:
-            self.say("Error: No accounts saved"); return
+            self.say("Error: No accounts saved")
+            return
         for acct in accts:
             self.say(f"Processing Account: {acct['name']}")
             for kw in NICHE_KEYWORDS[:3]:
@@ -226,29 +222,7 @@ class BotApp(App):
     def build(self):
         db.DB_PATH = os.path.join(self.user_data_dir, "bot.db")
         db.init_db()
-        self._login_callback = None
         return Root()
-
-    def on_resume(self):
-        # ✅ When you return to the app from the browser, grab the cookies
-        if self._login_callback:
-            from webview_login import get_cookies
-            cookie = get_cookies()
-            if "sessionid=" in cookie:
-                self._login_callback(cookie)
-                self._login_callback = None
-            else:
-                # If sessionid isn't found yet, wait a tiny bit and try again
-                from kivy.clock import Clock
-                Clock.schedule_once(self._retry_cookie, 1.0)
-
-    def _retry_cookie(self, dt):
-        if not self._login_callback: return
-        from webview_login import get_cookies
-        cookie = get_cookies()
-        if "sessionid=" in cookie:
-            self._login_callback(cookie)
-            self._login_callback = None
 
 if __name__ == "__main__":
     BotApp().run()
