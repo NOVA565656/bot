@@ -8,7 +8,6 @@ def init_db():
     conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     
-    # Accounts table
     c.execute('''CREATE TABLE IF NOT EXISTS accounts (
         id INTEGER PRIMARY KEY,
         name TEXT UNIQUE,
@@ -19,7 +18,6 @@ def init_db():
         last_used TIMESTAMP
     )''')
     
-    # Comments replied table (to avoid duplicates)
     c.execute('''CREATE TABLE IF NOT EXISTS replied_comments (
         id INTEGER PRIMARY KEY,
         account_id INTEGER,
@@ -33,7 +31,7 @@ def init_db():
     conn.commit()
     conn.close()
 
-def add_account(name, session_id, username):
+def add_account(name, session_id, username=""): # Username defaults to empty
     conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     c.execute("INSERT OR REPLACE INTO accounts (name, session_id, username) VALUES (?, ?, ?)",
@@ -67,5 +65,4 @@ def is_already_replied(comment_id):
     conn.close()
     return result
 
-# Initialize
 init_db()
