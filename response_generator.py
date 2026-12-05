@@ -13,11 +13,12 @@ DM_WORDS = ["dm", "direct message", "inbox", "message me", "send message"]
 
 def provider():
     k = os.getenv("BOT_API_KEY", "").strip()
-    if k.startswith("AIza"):
-        return "gemini"
+    if not k:
+        return "none"
     if k.startswith("sk-"):
         return "openai"
-    return "none"
+    # ✅ FIX: Default to Gemini for any key that isn't OpenAI
+    return "gemini"
 
 def _fallback(text, author):
     c = text.lower()
@@ -79,37 +80,27 @@ def generate_dm_response(comment_text, author_username):
         print(f"[ai] {e}")
         return _fallback(comment_text, author_username)
 
-# ✅ NEW: Verification Function
+# ✅ NEW: Verifies custom keys by just trying a tiny request
 def verify_api_key(key):
     if not key:
         return False, "Key is empty"
     
-    if key.startswith("AIza"):
-        try:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={key}"
-            body = {"contents": [{"parts": [{"text": "Say OK"}]}]}
-            r = requests.post(url, json=body, timeout=15)
-            if r.status_code == 200:
-                return True, "Gemini Key Valid"
-            elif r.status_code == 400:
-                return False, "Invalid Gemini Key (Bad Request)"
-            else:
-                return False, f"Gemini Error (HTTP {r.status_code})"
-        except Exception as e:
-            return False, f"Network error: {e}"
+    try:
+        # Try Gemini first
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={key}"
+        body = {"contents": [{"parts": [{"text": "Say OK"}]}]}
+        r = requests.post(url, json=body, timeout=15)
+        
+        if r.status_code == 200:
+            return True, "Key Valid (Gemini)"
+        
+        # If Gemini fails, check if it's an OpenAI key
+        headers = {"Authorization": f"Bearer {key}"}
+        r2 = requests.get("https://api.openai.com/v1/models", headers=headers, timeout=15)
+        if r2.status_code == 200:
+            return True, "Key Valid (OpenAI)"
             
-    elif key.startswith("sk-"):
-        try:
-            headers = {"Authorization": f"Bearer {key}"}
-            r = requests.get("https://api.openai.com/v1/models", headers=headers, timeout=15)
-            if r.status_code == 200:
-                return True, "OpenAI Key Valid"
-            elif r.status_code == 401:
-                return False, "Invalid OpenAI Key (Unauthorized)"
-            else:
-                return False, f"OpenAI Error (HTTP {r.status_code})"
-        except Exception as e:
-            return False, f"Network error: {e}"
-            
-    else:
-        return False, "Key format not recognized (must start with AIza or sk-)"
+        return False, "Invalid Key (Failed both Gemini and OpenAI)"
+        
+    except Exception as e:
+        return False, f"Network error: {e}"
