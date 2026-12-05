@@ -78,3 +78,38 @@ def generate_dm_response(comment_text, author_username):
     except Exception as e:
         print(f"[ai] {e}")
         return _fallback(comment_text, author_username)
+
+# ✅ NEW: Verification Function
+def verify_api_key(key):
+    if not key:
+        return False, "Key is empty"
+    
+    if key.startswith("AIza"):
+        try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={key}"
+            body = {"contents": [{"parts": [{"text": "Say OK"}]}]}
+            r = requests.post(url, json=body, timeout=15)
+            if r.status_code == 200:
+                return True, "Gemini Key Valid"
+            elif r.status_code == 400:
+                return False, "Invalid Gemini Key (Bad Request)"
+            else:
+                return False, f"Gemini Error (HTTP {r.status_code})"
+        except Exception as e:
+            return False, f"Network error: {e}"
+            
+    elif key.startswith("sk-"):
+        try:
+            headers = {"Authorization": f"Bearer {key}"}
+            r = requests.get("https://api.openai.com/v1/models", headers=headers, timeout=15)
+            if r.status_code == 200:
+                return True, "OpenAI Key Valid"
+            elif r.status_code == 401:
+                return False, "Invalid OpenAI Key (Unauthorized)"
+            else:
+                return False, f"OpenAI Error (HTTP {r.status_code})"
+        except Exception as e:
+            return False, f"Network error: {e}"
+            
+    else:
+        return False, "Key format not recognized (must start with AIza or sk-)"
