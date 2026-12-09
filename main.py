@@ -10,10 +10,13 @@ from kivy.graphics import Color, RoundedRectangle
 from kivy.metrics import dp, sp
 from kivy.core.window import Window
 
-# ✅ Import Android WakeLock
+# ✅ Import Android classes for WakeLock and Battery Optimization
 from jnius import autoclass, cast
 Context = autoclass('android.content.Context')
 PowerManager = autoclass('android.os.PowerManager')
+Intent = autoclass('android.content.Intent')
+Settings = autoclass('android.provider.Settings')
+Uri = autoclass('android.net.Uri')
 
 import database as db
 from analyzer import extract_potential_leads
@@ -172,6 +175,17 @@ class Root(BoxLayout):
                 self.status_lbl.color = (1, 0.3, 0.3, 1) # Red
         Clock.schedule_once(_update, 0)
 
+    def request_battery_exemption(self):
+        # ✅ Pops up Android system dialog to ignore battery optimization
+        try:
+            activity = autoclass('org.kivy.android.PythonActivity').mActivity
+            intent = Intent()
+            intent.setAction(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+            intent.setData(Uri.parse("package:" + activity.getPackageName()))
+            activity.startActivity(intent)
+        except Exception as e:
+            self.say(f"Battery exemption request failed: {e}")
+
     def save_key(self):
         k = self.key_in.text.strip()
         if not k: 
@@ -202,26 +216,40 @@ class Root(BoxLayout):
         self.say("Account saved manually")
         self.name_in.text = self.sess_in.text = ""
 
-    def start(self):
+    def start(self, auto_resume=False):
+        if self.status_lbl.text == "RUNNING":
+            return # Prevent double clicking
+            
         k = get_setting("api_key")
         if not k:
             self.say("Error: Add an API key first")
             return
         os.environ["BOT_API_KEY"] = k
+        
+        # ✅ Save state to DB so it auto-resumes if Android kills it
+        set_setting("bot_running", "1")
+        
         self.update_status(True)
         self.job_count = 0
         self.job_lbl.text = "Replies: 0"
-        self.say("Starting Bot Thread...")
+        
+        if auto_resume:
+            self.say("♻️ Resuming previous session...")
+        else:
+            self.say("Starting Bot Thread...")
+            self.request_battery_exemption() # Ask for permission on manual start
+            
         threading.Thread(target=self.run_bot, daemon=True).start()
 
     def run_bot(self):
         # ✅ KEEP APP ALIVE IN BACKGROUND
+        wake_lock = None
         try:
             activity = autoclass('org.kivy.android.PythonActivity').mActivity
             pm = cast(PowerManager, activity.getSystemService(Context.POWER_SERVICE))
             wake_lock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "TikTokBot::BackgroundTask")
             wake_lock.acquire()
-            self.say("WakeLock acquired (Will run in background)")
+            self.say("WakeLock acquired (Running in background)")
         except Exception as e:
             self.say(f"WakeLock failed: {e}")
 
@@ -229,6 +257,7 @@ class Root(BoxLayout):
         if not accts:
             self.say("Error: No accounts saved")
             self.update_status(False)
+            set_setting("bot_running", "0")
             return
             
         for acct in accts:
@@ -254,9 +283,12 @@ class Root(BoxLayout):
         self.say("Run complete. Bot is idle.")
         self.update_status(False)
         
-        # ✅ RELEASE WAKE LOCK WHEN DONE
+        # ✅ Mark as finished in DB
+        set_setting("bot_running", "0")
+        
         try:
-            wake_lock.release()
+            if wake_lock:
+                wake_lock.release()
         except:
             pass
 
@@ -265,6 +297,12 @@ class BotApp(App):
         db.DB_PATH = os.path.join(self.user_data_dir, "bot.db")
         db.init_db()
         return Root()
+
+    def on_start(self):
+        # ✅ AUTO-RESUME LOGIC
+        # Check if the database says it was running when it died
+        if get_setting("bot_running") == "1":
+            Clock.schedule_once(lambda dt: self.root.start(auto_resume=True), 1.0)
 
 if __name__ == "__main__":
     BotApp().run()
