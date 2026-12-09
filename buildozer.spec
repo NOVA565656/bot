@@ -9,8 +9,8 @@ version = 1.0.0
 requirements = python3==3.11.16,hostpython3==3.11.16,kivy==2.3.1,cython==3.0.12,pyjnius,requests,python-dotenv,schedule,colorama
 
 orientation = portrait
-# ✅ Added WAKE_LOCK to keep the bot running in the background
-android.permissions = INTERNET, ACCESS_NETWORK_STATE, WAKE_LOCK
+# ✅ Added REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
+android.permissions = INTERNET, ACCESS_NETWORK_STATE, WAKE_LOCK, REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
 
 android.api = 33
 android.minapi = 21
