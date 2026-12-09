@@ -44,12 +44,15 @@ Comment from @{author}: "{comment}"
 Rules: acknowledge their point, one short curiosity teaser, invite them to DM. Max 2 sentences. DM invite mandatory."""
 
 def _gemini(key, prompt):
-    # ✅ Using gemini-1.5-flash which is universally available
-    url = ("https://generativelanguage.googleapis.com/v1beta/models/"
-           f"gemini-1.5-flash:generateContent?key={key}")
+    # ✅ FIXED: Using header for authentication instead of URL parameter
+    url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent"
+    headers = {
+        "x-goog-api-key": key,
+        "Content-Type": "application/json"
+    }
     body = {"contents": [{"parts": [{"text": prompt}]}],
             "generationConfig": {"temperature": 0.9, "maxOutputTokens": 200}}
-    r = requests.post(url, json=body, timeout=30)
+    r = requests.post(url, headers=headers, json=body, timeout=30)
     r.raise_for_status()
     return r.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
 
@@ -81,16 +84,20 @@ def generate_dm_response(comment_text, author_username):
         print(f"[ai] {e}")
         return _fallback(comment_text, author_username)
 
-# ✅ NEW: Verifies custom keys using the standard endpoint
+# ✅ FIXED: Verifies custom keys using the header method
 def verify_api_key(key):
     if not key:
         return False, "Key is empty"
     
-    # 1. Try Gemini First (since it's most common)
+    # 1. Try Gemini First (using header)
     try:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={key}"
+        url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent"
+        headers = {
+            "x-goog-api-key": key,
+            "Content-Type": "application/json"
+        }
         body = {"contents": [{"parts": [{"text": "Say OK"}]}]}
-        r = requests.post(url, json=body, timeout=15)
+        r = requests.post(url, headers=headers, json=body, timeout=15)
         
         if r.status_code == 200:
             return True, "Key Valid (Gemini)"
