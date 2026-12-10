@@ -43,7 +43,8 @@ Comment from @{author}: "{comment}"
 Rules: acknowledge their point, one short curiosity teaser, invite them to DM. Max 2 sentences. DM invite mandatory."""
 
 def _gemini(key, prompt):
-    url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent"
+    # ✅ FIXED: Using the current active model 'gemini-2.5-flash'
+    url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
     headers = {"x-goog-api-key": key, "Content-Type": "application/json"}
     body = {"contents": [{"parts": [{"text": prompt}]}],
             "generationConfig": {"temperature": 0.9, "maxOutputTokens": 200}}
@@ -79,17 +80,27 @@ def generate_dm_response(comment_text, author_username):
         print(f"[ai] {e}")
         return _fallback(comment_text, author_username)
 
-# ✅ UPDATED: Captures exact errors instead of silently failing
+# ✅ IMPROVED: Only tests the relevant provider and uses the correct model
 def verify_api_key(key):
     if not key:
         return False, "Key is empty"
     
-    gemini_err = ""
-    openai_err = ""
-    
-    # 1. Try Gemini
+    # If it's an OpenAI key, only test OpenAI
+    if key.startswith("sk-"):
+        try:
+            headers = {"Authorization": f"Bearer {key}"}
+            r = requests.get("https://api.openai.com/v1/models", headers=headers, timeout=15)
+            if r.status_code == 200:
+                return True, "Key Valid (OpenAI)"
+            else:
+                return False, f"OpenAI {r.status_code}: {r.text[:150]}"
+        except Exception as e:
+            return False, f"OpenAI NetError: {str(e)}"
+            
+    # Otherwise, treat it as a Gemini key
     try:
-        url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent"
+        # ✅ FIXED: Using 'gemini-2.5-flash'
+        url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
         headers = {"x-goog-api-key": key, "Content-Type": "application/json"}
         body = {"contents": [{"parts": [{"text": "Say OK"}]}]}
         r = requests.post(url, headers=headers, json=body, timeout=15)
@@ -97,21 +108,6 @@ def verify_api_key(key):
         if r.status_code == 200:
             return True, "Key Valid (Gemini)"
         else:
-            # Capture the raw error text from Google
-            gemini_err = f"Gemini {r.status_code}: {r.text[:120]}"
+            return False, f"Gemini {r.status_code}: {r.text[:150]}"
     except Exception as e:
-        gemini_err = f"Gemini NetError: {str(e)}"
-        
-    # 2. Try OpenAI
-    try:
-        headers = {"Authorization": f"Bearer {key}"}
-        r2 = requests.get("https://api.openai.com/v1/models", headers=headers, timeout=15)
-        if r2.status_code == 200:
-            return True, "Key Valid (OpenAI)"
-        else:
-            openai_err = f"OpenAI {r2.status_code}: {r2.text[:120]}"
-    except Exception as e:
-        openai_err = f"OpenAI NetError: {str(e)}"
-        
-    # If both fail, return the exact error messages
-    return False, f"{gemini_err} || {openai_err}"
+        return False, f"Gemini NetError: {str(e)}"
