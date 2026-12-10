@@ -10,7 +10,6 @@ from kivy.graphics import Color, RoundedRectangle
 from kivy.metrics import dp, sp
 from kivy.core.window import Window
 
-# ✅ Import Android classes for WakeLock and Battery Optimization
 from jnius import autoclass, cast
 Context = autoclass('android.content.Context')
 PowerManager = autoclass('android.os.PowerManager')
@@ -25,7 +24,6 @@ from commenter import post_comment
 from scraper import search_videos, get_video_comments
 from config import NICHE_KEYWORDS
 
-# --- CUSTOM UI WIDGETS ---
 class Card(BoxLayout):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -70,7 +68,6 @@ class ModernInput(TextInput):
         self.padding = [dp(10), dp(10)]
         self.font_size = sp(14)
 
-# --- BACKEND LOGIC ---
 def get_setting(k, d=""):
     con = sqlite3.connect(db.DB_PATH); c = con.cursor()
     c.execute("CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT)")
@@ -89,11 +86,10 @@ class Root(BoxLayout):
         super().__init__(orientation="vertical", padding=dp(15), spacing=dp(15), **kw)
         Window.clearcolor = (0.08, 0.08, 0.1, 1)
         
-        # ✅ Status Header
         top_bar = BoxLayout(size_hint_y=None, height=dp(40))
         top_bar.add_widget(Label(text="[b]TikTok Bot[/b]", markup=True, halign="left", font_size=sp(22), color=(0, 0.8, 1, 1)))
         
-        self.status_lbl = Label(text="IDLE", halign="right", bold=True, color=(1, 0.3, 0.3, 1)) # Red IDLE
+        self.status_lbl = Label(text="IDLE", halign="right", bold=True, color=(1, 0.3, 0.3, 1))
         self.job_count = 0
         self.job_lbl = Label(text="Replies: 0", halign="right", color=(0.8, 0.8, 0.8, 1))
         
@@ -105,7 +101,6 @@ class Root(BoxLayout):
         scroll_layout = BoxLayout(orientation="vertical", spacing=dp(15), size_hint_y=None)
         scroll_layout.bind(minimum_height=scroll_layout.setter('height'))
 
-        # API CARD
         api_card = Card(orientation="vertical", size_hint_y=None, height=dp(160))
         api_card.add_widget(Label(text="API Configuration", size_hint_y=None, height=dp(20), bold=True, color=(0.8, 0.8, 0.8, 1)))
         self.key_in = ModernInput(hint_text="Paste Custom API Key here...", password=True, size_hint_y=None, height=dp(45))
@@ -121,7 +116,6 @@ class Root(BoxLayout):
         api_card.add_widget(btn_layout)
         scroll_layout.add_widget(api_card)
 
-        # ACCOUNT CARD
         acc_card = Card(orientation="vertical", size_hint_y=None, height=dp(240))
         acc_card.add_widget(Label(text="Account Details", size_hint_y=None, height=dp(20), bold=True, color=(0.8, 0.8, 0.8, 1)))
         
@@ -137,12 +131,10 @@ class Root(BoxLayout):
         
         scroll_layout.add_widget(acc_card)
 
-        # START BUTTON
         self.start_btn = RoundedButton(text="START BOT", bg_color=(0.8, 0.1, 0.3, 1), size_hint_y=None, height=dp(60), font_size=sp(20), bold=True)
         self.start_btn.bind(on_release=lambda *a: self.start())
         scroll_layout.add_widget(self.start_btn)
 
-        # LOG CONSOLE
         log_card = Card(orientation="vertical", size_hint_y=None, height=dp(250))
         log_card.add_widget(Label(text="Console Output", size_hint_y=None, height=dp(20), bold=True, color=(0.8, 0.8, 0.8, 1)))
         log_scroll = ScrollView()
@@ -169,14 +161,13 @@ class Root(BoxLayout):
         def _update(dt):
             if is_running:
                 self.status_lbl.text = "RUNNING"
-                self.status_lbl.color = (0, 1, 0, 1) # Green
+                self.status_lbl.color = (0, 1, 0, 1)
             else:
                 self.status_lbl.text = "IDLE"
-                self.status_lbl.color = (1, 0.3, 0.3, 1) # Red
+                self.status_lbl.color = (1, 0.3, 0.3, 1)
         Clock.schedule_once(_update, 0)
 
     def request_battery_exemption(self):
-        # ✅ Pops up Android system dialog to ignore battery optimization
         try:
             activity = autoclass('org.kivy.android.PythonActivity').mActivity
             intent = Intent()
@@ -203,7 +194,9 @@ class Root(BoxLayout):
                     self.refresh_provider()
                     self.say(f"✅ {msg}")
                 else:
-                    self.say(f"❌ {msg}")
+                    # ✅ Split the error so it fits nicely in the Kivy Label
+                    error_msg = msg.replace(" || ", "\n> ")
+                    self.say(f"❌ Error Details:\n> {error_msg}")
             Clock.schedule_once(_update_ui, 0)
 
         threading.Thread(target=_verify_thread, daemon=True).start()
@@ -218,15 +211,13 @@ class Root(BoxLayout):
 
     def start(self, auto_resume=False):
         if self.status_lbl.text == "RUNNING":
-            return # Prevent double clicking
+            return
             
         k = get_setting("api_key")
         if not k:
             self.say("Error: Add an API key first")
             return
         os.environ["BOT_API_KEY"] = k
-        
-        # ✅ Save state to DB so it auto-resumes if Android kills it
         set_setting("bot_running", "1")
         
         self.update_status(True)
@@ -237,12 +228,11 @@ class Root(BoxLayout):
             self.say("♻️ Resuming previous session...")
         else:
             self.say("Starting Bot Thread...")
-            self.request_battery_exemption() # Ask for permission on manual start
+            self.request_battery_exemption()
             
         threading.Thread(target=self.run_bot, daemon=True).start()
 
     def run_bot(self):
-        # ✅ KEEP APP ALIVE IN BACKGROUND
         wake_lock = None
         try:
             activity = autoclass('org.kivy.android.PythonActivity').mActivity
@@ -283,7 +273,6 @@ class Root(BoxLayout):
         self.say("Run complete. Bot is idle.")
         self.update_status(False)
         
-        # ✅ Mark as finished in DB
         set_setting("bot_running", "0")
         
         try:
@@ -299,8 +288,6 @@ class BotApp(App):
         return Root()
 
     def on_start(self):
-        # ✅ AUTO-RESUME LOGIC
-        # Check if the database says it was running when it died
         if get_setting("bot_running") == "1":
             Clock.schedule_once(lambda dt: self.root.start(auto_resume=True), 1.0)
 
