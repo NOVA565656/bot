@@ -43,8 +43,8 @@ Comment from @{author}: "{comment}"
 Rules: acknowledge their point, one short curiosity teaser, invite them to DM. Max 2 sentences. DM invite mandatory."""
 
 def _gemini(key, prompt):
-    # ✅ FIXED: Using the current active model 'gemini-2.5-flash'
-    url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+    # ✅ Updated to an active model
+    url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent"
     headers = {"x-goog-api-key": key, "Content-Type": "application/json"}
     body = {"contents": [{"parts": [{"text": prompt}]}],
             "generationConfig": {"temperature": 0.9, "maxOutputTokens": 200}}
@@ -80,12 +80,11 @@ def generate_dm_response(comment_text, author_username):
         print(f"[ai] {e}")
         return _fallback(comment_text, author_username)
 
-# ✅ IMPROVED: Only tests the relevant provider and uses the correct model
+# ✅ Updated verification to use the active model
 def verify_api_key(key):
     if not key:
         return False, "Key is empty"
     
-    # If it's an OpenAI key, only test OpenAI
     if key.startswith("sk-"):
         try:
             headers = {"Authorization": f"Bearer {key}"}
@@ -97,10 +96,8 @@ def verify_api_key(key):
         except Exception as e:
             return False, f"OpenAI NetError: {str(e)}"
             
-    # Otherwise, treat it as a Gemini key
     try:
-        # ✅ FIXED: Using 'gemini-2.5-flash'
-        url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+        url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent"
         headers = {"x-goog-api-key": key, "Content-Type": "application/json"}
         body = {"contents": [{"parts": [{"text": "Say OK"}]}]}
         r = requests.post(url, headers=headers, json=body, timeout=15)
